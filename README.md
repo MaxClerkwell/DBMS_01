@@ -276,16 +276,21 @@ Answer the following questions in your own words and add your answers directly b
 
 **Question 1.1:** Why is `grep -v "^timestamp"` needed in the shell solution even though the files are already filtered with `grep -h "T02"`? Could this step be omitted? Justify your answer.
 
-> *Your answer:*
+> *Your answer:*The command grep -v "^timestamp" removes the header line that starts with “timestamp”. Even though grep -h "T02" finds the sensor data, it also shows this header from every file. If we don’t remove it, the header would appear in the results and cause mistakes.
+So, this step is needed to get only the real data.
+
 
 **Question 1.2:** The shell solution uses `sensordata/T02_*.csv` as a file pattern, even though `grep -h "T02"` already filters for `T02`. Why is the file pattern still important — and what would happen if you used `sensordata/*.csv` instead?
 
-> *Your answer:*
+> *Your answer:*The file pattern sensordata/T02_*.csv makes sure we only look at the files that belong to sensor T02.
+If we use sensordata/*.csv instead, the command would read all 120 files, including data from other sensors.
+That would make the search slower and could mix wrong data into the results
 
 **Question 1.3:** The SQL solution uses `ORDER BY timestamp` even though `timestamp` is stored as type `TEXT`. Why does chronological sorting still work correctly? Under what condition would it fail?
 
-> *Your answer:*
-
+> *Your answer:*Chronological sorting works because the timestamp is written in the format YYYY-MM-DDTHH:MM:SS.
+This format sorts correctly even when stored as text, because the year comes first, then month, then day, and time — so alphabetical order matches time order.
+It would fail if the format were different, like DD-MM-YYYY or MM/DD/YYYY, because then text sorting wouldn’t follow the real date order.
 ---
 
 ## Task 2 — Find all readings above 25 °C, for any sensor, in March 2026
@@ -362,16 +367,15 @@ EOF
 
 **Question 2.1:** The shell solution filters by date using `grep -rh "2026-03"`. What problem could arise if a sensor value happened to contain the string `2026-03` — for example as part of an error note? How does the SQL solution handle this problem?
 
-> *Your answer:*
-
+> *Your answer:*If a sensor value or note contained the text 2026-03, the shell command would still match it because grep searches the whole line. That could include wrong data.
+The SQL solution avoids this problem because it only checks the timestamp column for the pattern. It looks at actual date values, not just any text inside the line.
 **Question 2.2:** The SQL solution uses `timestamp LIKE '2026-03-%'` for the date filter instead of a proper date function. Name one advantage and one disadvantage of this approach.
 
-> *Your answer:*
-
+> *Your answer:*grep looks at the whole line, so it could also match a value that just happens to contain 2026-03, not the real date.
+SQL only checks the timestamp column, so it filters the correct rows only.
 **Question 2.3:** The SQL solution returns results sorted by `ORDER BY value_celsius DESC`. The shell solution does not include this sorting. Extend the shell solution to also sort by temperature in descending order and write your command here.
 
-> *Your answer (extended shell command):*
-
+> *Your answer (extended shell command):*grep -rh "2026-03" sensordata/*.csv | grep -v "^timestamp" | awk -F',' '$4 > 25.0 {print $1 "," $2 "," $4}' | sort -t',' -k3,3nr
 ---
 
 ## Task 3 — Per-sensor statistics: min, max, and average temperature
@@ -463,16 +467,23 @@ EOF
 
 **Question 3.1:** The `awk` solution initialises `min=9999` and `max=-9999`. What would happen if all temperature values in the dataset were greater than 9999? How could the initialisation be made more robust?
 
-> *Your answer:*
+> *Your answer:*If all temperatures were higher than 9999, the min value would never change and stay 9999, giving a wrong result.
+To fix this, you can set min and max using the first real data value instead of fixed numbers — for example, set min=$4; max=$4; when reading the first row. This works correctly no matter how big or small the numbers are.
 
 **Question 3.2:** The SQL solution uses `GROUP BY sensor_id`. What would the query return *without* this clause — i.e. if you ran `SELECT sensor_id, MIN(value_celsius), MAX(value_celsius), ROUND(AVG(value_celsius), 1) FROM readings`? Try it and describe the result.
 
-> *Your answer:*
-
+> *Your answer:*Without the GROUP BY sensor_id clause, the query would return only one row.
+It would show the overall minimum, maximum, and average temperature for all sensors combined, not one row per sensor. The sensor_id in that row would just be one random ID from the data.
 **Question 3.3:** Extend the SQL query with an additional column `COUNT(*) AS num_readings` that shows the total number of measurements for each sensor. Write the complete extended query here.
 
-> *Your answer (extended SQL query):*
-
+> *Your answer (extended SQL query):*SELECT sensor_id,
+       MIN(value_celsius) AS min_temp,
+       MAX(value_celsius) AS max_temp,
+       ROUND(AVG(value_celsius), 1) AS avg_temp,
+       COUNT(*) AS num_readings
+FROM readings
+GROUP BY sensor_id
+ORDER BY sensor_id;
 ---
 
 ## Reflection
@@ -482,23 +493,26 @@ After completing all three tasks, answer the following questions:
 **Question A — Writing effort:**
 Which approach was easier to write correctly on the first try? Explain which properties of each language contributed to this.
 
-> *Your answer:*
-
+> *Your answer:*The SQL approach was easier to write correctly.
+SQL is simple because you just describe what you want, and the database handles the details.
+In the shell, you have to give every step and command yourself, which makes mistakes more likely and harder to fix.
 **Question B — Extensibility:**
 What would you need to change in the shell solution if a fifth sensor `T05` were added? What about the SQL solution? Which approach scales better — and why?
 
-> *Your answer:*
-
+> *Your answer:*In the shell solution, you would need to edit the script and add T05 manually to the list of sensors.
+In the SQL solution, you don’t need to change anything — the new sensor is included automatically when the data is imported.
+SQL scales better because it handles more sensors and data without changing the code.
 **Question C — Performance:**
 The shell solution reads files from disk on every invocation. A database can cache frequently queried data in memory. What does this mean for performance with 10 000 sensors and multi-year measurement data?
 
-> *Your answer:*
-
+> *Your answer:*Reading all files from disk each time would be very slow because the shell has to open and process thousands of files again and again.
+A database can keep data in memory and use indexes, so it can find and return results much faster.
+With 10 000 sensors and many years of data, the database will perform much better than the shell.
 **Question D — Declarative vs. imperative:**
 SQL is called a *declarative* language: you describe *what* you want, not *how* to compute it. Bash/awk, by contrast, are *imperative*: you write step by step how the result is to be computed. In which of the three tasks did you feel this difference most clearly? Justify your choice.
 
-> *Your answer:*
-
+> *Your answer:* task 3 In SQL, you only need one short query with GROUP BY and functions like MIN, MAX, and AVG to get the result.
+In Bash/awk, you have to write loops, counters, and conditions step by step. You have to explain how to calculate everything, not just what you want.
 > **Screenshot 7:** Take a final screenshot of your terminal showing the SQLite prompt with a query of your own invention on the `readings` table — one you came up with yourself that goes beyond the tasks above — and insert it here.
 >
 > `[insert screenshot]`
